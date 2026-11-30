@@ -81,8 +81,14 @@
     <div class="modal-head"><h2>Kadroya yazıl</h2><button type="button" class="close" data-close="joinDialog" aria-label="Kapat">✕</button></div>
     <p id="joinInfo" class="muted"></p>
     <label>Adın ya da lakabın<input name="name" maxlength="40" placeholder="Örn. Kaptan" required></label>
-    <label class="gk-toggle"><span>🧤 Kaleciyim</span><input name="goalkeeper" type="checkbox"></label>
-    <p class="small muted">Kalesi boş bir takım varsa doğrudan oraya geçersin.</p>
+    <fieldset class="join-pos">
+      <legend>Mevkin</legend>
+      <label><input type="radio" name="pos" value="GK" required><span>🧤 Kaleci</span></label>
+      <label><input type="radio" name="pos" value="D"><span>Defans</span></label>
+      <label><input type="radio" name="pos" value="M"><span>Orta saha</span></label>
+      <label><input type="radio" name="pos" value="F"><span>Forvet</span></label>
+    </fieldset>
+    <p class="small muted">Sonradan değiştirebilirsin. Kaleciysen ve kalesi boş bir takım varsa doğrudan oraya geçersin.</p>
     <p class="dialog-error" hidden></p>
     <div class="modal-actions"><button type="button" class="btn" data-close="joinDialog">Vazgeç</button><button class="btn primary" type="submit">Kadroya yazıl</button></div>
   </form>
