@@ -125,7 +125,9 @@ main { position: relative; padding-bottom: 80px; }
 .status .win-b { color: var(--bib-b); }
 .status .draw { color: var(--chalk-dim); }
 .when .paid-count { color: var(--ok); font-weight: 600; }
-.scorers { margin: -4px 0 14px; color: var(--chalk-dim); font-size: 15px; }
+.stats { display: grid; gap: 2px; margin: -4px 0 14px; }
+.scorers { margin: 0; color: var(--chalk-dim); font-size: 15px; }
+.scorers span { color: var(--chalk); font-weight: 600; }
 .fill { height: 3px; background: var(--line); }
 .fill i { display: block; height: 100%; background: var(--chalk); transition: width .3s; }
 
@@ -255,6 +257,14 @@ main { position: relative; padding-bottom: 80px; }
 .goal-list { display: grid; gap: 6px; max-height: 40vh; overflow-y: auto; }
 .goal-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 6px 6px 6px 12px; border-radius: 12px; border-left: 4px solid var(--team); background: var(--night); }
 .goal-row .nm { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
+.row-stats { margin-left: 8px; color: var(--chalk-dim); font-size: 13px; font-weight: 500; }
+.stat-pick { display: grid; grid-template-columns: auto auto 1fr; gap: 2px; margin-bottom: 10px; padding: 3px; border-radius: 999px; background: var(--night); }
+.stat-pick button { padding: 8px 12px; border: 0; border-radius: 999px; background: transparent; color: var(--chalk-dim); font-size: 14px; font-weight: 600; white-space: nowrap; }
+.stat-pick button[aria-selected="true"] { background: var(--stand-2); color: var(--chalk); }
+.goal-list .stepper { display: none; }
+.goal-list[data-active="goals"] .stepper[data-stat="goals"],
+.goal-list[data-active="assists"] .stepper[data-stat="assists"],
+.goal-list[data-active="ownGoals"] .stepper[data-stat="ownGoals"] { display: flex; }
 .stepper { display: flex; flex: none; align-items: center; gap: 4px; }
 .stepper button { width: 34px; height: 34px; border-radius: 50%; border: 1.5px solid var(--line-strong); background: transparent; color: var(--chalk); font-size: 18px; line-height: 1; }
 .dialog-body .stepper input { width: 46px; padding: 6px 4px; text-align: center; font-weight: 700; }

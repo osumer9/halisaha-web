@@ -50,11 +50,25 @@ function priceText(d) {
   return n ? `Kişi başı ${money(Math.ceil(d.price / n))}` : `Saha ücreti ${money(d.price)}`;
 }
 
-// "Emre (3), Can (2), Oğul" — en çok atan başta.
-function scorersText(d) {
-  return d.players.filter(p => p.goals > 0).sort((a, b) => b.goals - a.goals)
-    .map(p => (p.goals > 1 ? `${p.name} (${p.goals})` : p.name)).join(', ');
+// Maç sonu istatistikleri, oyuncu başına sayı olarak tutulur.
+const STATS = [
+  { key: 'goals', icon: '⚽', label: 'Gol', title: 'Goller' },
+  { key: 'assists', icon: '👟', label: 'Asist', title: 'Asistler' },
+  { key: 'ownGoals', icon: '🙈', label: 'Kendi kalesine', title: 'Kendi kalesine' }
+];
+const statOf = (p, key) => Number(p[key]) || 0;
+
+// "Emre (3), Can (2), Oğul" — en çok yapan başta.
+function statText(d, key) {
+  return d.players.filter(p => statOf(p, key) > 0).sort((a, b) => statOf(b, key) - statOf(a, key))
+    .map(p => (statOf(p, key) > 1 ? `${p.name} (${statOf(p, key)})` : p.name)).join(', ');
 }
+
+// İsim yanına: "⚽3 👟 🙈"
+const statBadges = p => STATS.map(s => {
+  const n = statOf(p, s.key);
+  return n ? `${s.icon}${n > 1 ? n : ''}` : '';
+}).filter(Boolean).join(' ');
 
 function winnerText(r) {
   if (r.A === r.B) return 'Berabere';
@@ -357,7 +371,10 @@ function whatsappText(meta, d) {
   const paid = paidCount(d);
   const lines = [`⚽ *${meta.place}*`, `📅 ${longDay(dt)}, ${clock(dt)}`];
   if (d.result) lines.push(`🏁 *Skor:* Takım A ${d.result.A} - ${d.result.B} Takım B (${winnerText(d.result)})`);
-  if (scorersText(d)) lines.push(`⚽ Goller: ${scorersText(d)}`);
+  for (const s of STATS) {
+    const text = statText(d, s.key);
+    if (text) lines.push(`${s.icon} ${s.title}: ${text}`);
+  }
   if (d.video && isHttpUrl(d.video)) lines.push(`🎥 Maç videosu: ${d.video}`);
   if (d.price > 0) lines.push(`💸 ${priceText(d)}${n ? ` (toplam ${money(d.price)})` : ''}${paid ? `, ${paid}/${n} ödedi` : ''}`);
   lines.push(`👥 ${n + extra}/${meta.capacity}${missing > 0 ? ` (${missing} kişi eksik)` : `, kadro tamam${extra ? `, ${extra} yedek` : ''}`}`);
@@ -368,7 +385,7 @@ function whatsappText(meta, d) {
     const shape = t === 'A' || t === 'B' ? shapeLabel(lineup(d, t).shape) : '';
     lines.push('', `${TEAMS[t].emoji} *${TEAMS[t].label}* (${people.length})${shape ? ` · ${shape}` : ''}`);
     if (!people.length) lines.push('—');
-    people.forEach((p, i) => lines.push(`${i + 1}. ${p.name}${p.goalkeeper ? ' 🧤' : ''}${p.goals ? ` ⚽${p.goals > 1 ? p.goals : ''}` : ''}${paid && p.paid && t !== 'reserve' ? ' ✅' : ''}`));
+    people.forEach((p, i) => lines.push(`${i + 1}. ${p.name}${p.goalkeeper ? ' 🧤' : ''}${statBadges(p) ? ` ${statBadges(p)}` : ''}${paid && p.paid && t !== 'reserve' ? ' ✅' : ''}`));
   }
   return lines.join('\n');
 }
@@ -452,7 +469,10 @@ function boardHtml(meta, d) {
   const full = roster(d).length >= meta.capacity;
   const started = isPast(meta);
   const video = d.video && isHttpUrl(d.video) ? d.video : '';
-  const scorers = scorersText(d);
+  const stats = STATS.map(s => {
+    const text = statText(d, s.key);
+    return text ? `<p class="scorers">${s.icon} <span>${s.title}:</span> ${esc(text)}</p>` : '';
+  }).join('');
   const tab = (v, label) => `<button role="tab" aria-selected="${view === v}" data-action="view" data-view="${v}" data-id="${id}">${label}</button>`;
   // Maç başlamadan kayıt, başladıktan sonra sonuç ve video.
   const join = started ? '' : `<button class="btn primary" data-action="join" data-id="${id}">${full ? '+ Yedeğe yazıl' : '+ Kadroya yazıl'}</button>`;
@@ -463,7 +483,7 @@ function boardHtml(meta, d) {
       <div class="switch" role="tablist" aria-label="Görünüm">${tab('pitch', 'Saha')}${tab('list', 'Liste')}</div>
       ${d.result ? '' : `<div class="score" aria-label="Takım sayıları"><span class="tag a">A</span>${teamOf(d, 'A').length}<i>:</i>${teamOf(d, 'B').length}<span class="tag b">B</span></div>`}
     </div>
-    ${scorers ? `<p class="scorers">⚽ ${esc(scorers)}</p>` : ''}
+    ${stats ? `<div class="stats">${stats}</div>` : ''}
     ${view === 'pitch' ? pitchHtml(id, d) : rosterHtml(id, d)}
     <div class="board-actions">
       ${join}${videoBtn}${resultBtn}
@@ -475,8 +495,8 @@ function boardHtml(meta, d) {
 
 function chipHtml(mid, p, order) {
   const cls = { A: 'a', B: 'b', reserve: 'reserve' }[p.team] || 'bench';
-  const goals = Number(p.goals) || 0;
-  return `<div class="chip ${cls}${p.goalkeeper ? ' gk' : ''}" role="button" tabindex="0" draggable="true" data-action="player" data-id="${mid}" data-player="${esc(p.id)}" title="${esc(p.name)}">${order ? `<span class="ord">${order}</span>` : ''}${p.goalkeeper ? '<span aria-label="Kaleci">🧤</span>' : ''}<span class="nm">${esc(p.name)}</span>${goals ? `<span class="goals" aria-label="${goals} gol">⚽${goals > 1 ? goals : ''}</span>` : ''}</div>`;
+  const badges = statBadges(p);
+  return `<div class="chip ${cls}${p.goalkeeper ? ' gk' : ''}" role="button" tabindex="0" draggable="true" data-action="player" data-id="${mid}" data-player="${esc(p.id)}" title="${esc(p.name)}">${order ? `<span class="ord">${order}</span>` : ''}${p.goalkeeper ? '<span aria-label="Kaleci">🧤</span>' : ''}<span class="nm">${esc(p.name)}</span>${badges ? `<span class="goals">${badges}</span>` : ''}</div>`;
 }
 
 // Saha yarısı: ceza sahasında kaleci, sonra kaleden orta çizgiye defans, orta saha, forvet hatları.
@@ -531,11 +551,11 @@ function rosterHtml(mid, d) {
   const showPaid = d.price > 0;
   const cols = ['A', 'B', 'bench', 'reserve'].map(t => ({ t, people: orderedTeam(d, t) })).filter(c => c.t === 'A' || c.t === 'B' || c.people.length);
   const item = (p, t) => {
-    const goals = Number(p.goals) || 0;
+    const badges = statBadges(p);
     const paidBtn = showPaid && t !== 'reserve'
       ? `<button type="button" class="paid-btn" data-action="paid" data-id="${mid}" data-player="${esc(p.id)}" aria-pressed="${!!p.paid}">${p.paid ? '✓ Ödedi' : 'Ödemedi'}</button>`
       : '';
-    return `<li><div class="row"><span class="nm">${esc(p.name)}${p.goalkeeper ? ' 🧤' : ''}${goals ? ` ⚽${goals > 1 ? goals : ''}` : ''}</span>${paidBtn}</div></li>`;
+    return `<li><div class="row"><span class="nm">${esc(p.name)}${p.goalkeeper ? ' 🧤' : ''}${badges ? ` ${badges}` : ''}</span>${paidBtn}</div></li>`;
   };
   return `<div class="roster">${cols.map(({ t, people }) => {
     const shape = t === 'A' || t === 'B' ? shapeLabel(lineup(d, t).shape) : '';
@@ -583,15 +603,18 @@ function openResult(id) {
   f.elements.scoreA.value = d.result ? d.result.A : '';
   f.elements.scoreB.value = d.result ? d.result.B : '';
   f.elements.video.value = d.video || '';
+  // Her satırda üç sayaç var; sekmeye göre biri görünür.
+  const stepper = (p, s) => `<div class="stepper" data-stat="${s.key}">
+        <button type="button" data-step="-1" aria-label="${esc(p.name)} ${s.label}: azalt">−</button>
+        <input type="number" min="0" max="99" inputmode="numeric" data-player="${esc(p.id)}" data-stat="${s.key}" value="${statOf(p, s.key)}" aria-label="${esc(p.name)} ${s.label}">
+        <button type="button" data-step="1" aria-label="${esc(p.name)} ${s.label}: artır">+</button>
+      </div>`;
   const rows = ['A', 'B'].flatMap(t => orderedTeam(d, t).map(p => `<div class="goal-row ${t.toLowerCase()}">
-      <span class="nm">${p.goalkeeper ? '🧤 ' : ''}${esc(p.name)}</span>
-      <div class="stepper">
-        <button type="button" data-step="-1" aria-label="${esc(p.name)}: bir gol eksilt">−</button>
-        <input type="number" min="0" max="99" inputmode="numeric" data-player="${esc(p.id)}" value="${Number(p.goals) || 0}" aria-label="${esc(p.name)} gol sayısı">
-        <button type="button" data-step="1" aria-label="${esc(p.name)}: bir gol ekle">+</button>
-      </div>
+      <span class="nm">${p.goalkeeper ? '🧤 ' : ''}${esc(p.name)}<small class="row-stats"></small></span>
+      ${STATS.map(s => stepper(p, s)).join('')}
     </div>`));
   $('#goalList').innerHTML = rows.length ? rows.join('') : '<p class="small muted">Takımlarda oyuncu yok.</p>';
+  showStat('goals');
   openDialog('resultDialog');
 }
 
@@ -742,6 +765,30 @@ $('#paidToggle').addEventListener('change', e => {
   }, () => { e.target.checked = !on; });
 });
 
+// Sonuç penceresinde Gol / Asist / Kendi kalesine sekmesi. Satırda diğer sekmelerin sayıları küçük yazılır
+// (örn. asist girerken kimin gol attığı görünsün).
+function showStat(key) {
+  const list = $('#goalList');
+  list.dataset.active = key;
+  $$('#statPick [data-stat]').forEach(b => b.setAttribute('aria-selected', String(b.dataset.stat === key)));
+  refreshRowStats();
+}
+
+function refreshRowStats() {
+  const active = $('#goalList').dataset.active;
+  $$('#goalList .goal-row').forEach(row => {
+    row.querySelector('.row-stats').textContent = STATS.filter(s => s.key !== active).map(s => {
+      const n = parseInt(row.querySelector(`input[data-stat="${s.key}"]`).value, 10) || 0;
+      return n ? `${s.icon}${n > 1 ? n : ''}` : '';
+    }).filter(Boolean).join(' ');
+  });
+}
+
+$('#statPick').addEventListener('click', e => {
+  const b = e.target.closest('button[data-stat]');
+  if (b) showStat(b.dataset.stat);
+});
+
 $('#goalList').addEventListener('click', e => {
   const b = e.target.closest('button[data-step]');
   if (!b) return;
@@ -757,14 +804,15 @@ $('#resultForm').addEventListener('submit', e => {
   const video = f.elements.video.value.trim();
   if ((a === '') !== (b === '')) { showError('İki takımın skorunu da gir ya da ikisini de boş bırak.'); return; }
   if (video && !isHttpUrl(video)) { showError('Video bağlantısı https:// ile başlamalı.'); return; }
-  const goals = new Map($$('#goalList input').map(i => [i.dataset.player, Math.min(99, Math.max(0, parseInt(i.value, 10) || 0))]));
+  const counts = $$('#goalList input[data-stat]').map(i => ({ pid: i.dataset.player, key: i.dataset.stat, n: Math.min(99, Math.max(0, parseInt(i.value, 10) || 0)) }));
   run(async () => {
     await save(state.pendingId, d => {
       if (a === '') delete d.result; else d.result = { A: Number(a), B: Number(b) };
       if (video) d.video = video; else delete d.video;
-      for (const p of d.players) {
-        if (!goals.has(p.id)) continue;
-        if (goals.get(p.id)) p.goals = goals.get(p.id); else delete p.goals;
+      for (const { pid, key, n } of counts) {
+        const p = d.players.find(x => x.id === pid);
+        if (!p) continue;
+        if (n) p[key] = n; else delete p[key];
       }
     });
     closeDialog('resultDialog');

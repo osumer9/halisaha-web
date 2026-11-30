@@ -109,8 +109,12 @@
       <label class="b">Takım B<input name="scoreB" type="number" min="0" max="99" inputmode="numeric" placeholder="–"></label>
     </div>
     <div class="goal-block">
-      <p class="pick-label">Goller</p>
-      <div id="goalList" class="goal-list"></div>
+      <div id="statPick" class="stat-pick" role="tablist" aria-label="İstatistik">
+        <button type="button" role="tab" data-stat="goals">⚽ Gol</button>
+        <button type="button" role="tab" data-stat="assists">👟 Asist</button>
+        <button type="button" role="tab" data-stat="ownGoals">🙈 Kendi kalesine</button>
+      </div>
+      <div id="goalList" class="goal-list" data-active="goals"></div>
     </div>
     <label>Maç videosu <span class="hint">Sosyal Halısaha linki</span><input name="video" type="url" inputmode="url" placeholder="https://…" autocomplete="off"></label>
     <p class="dialog-error" hidden></p>
