@@ -83,12 +83,13 @@
     <label>Adın ya da lakabın<input name="name" maxlength="40" placeholder="Örn. Kaptan" required></label>
     <fieldset class="join-pos">
       <legend>Mevkin</legend>
-      <label><input type="radio" name="pos" value="GK" required><span>🧤 Kaleci</span></label>
+      <label><input type="radio" name="pos" value="GK"><span>🧤 Kaleci</span></label>
       <label><input type="radio" name="pos" value="D"><span>Defans</span></label>
       <label><input type="radio" name="pos" value="M"><span>Orta saha</span></label>
       <label><input type="radio" name="pos" value="F"><span>Forvet</span></label>
+      <label><input type="radio" name="pos" value="ANY" checked><span>Farketmez</span></label>
     </fieldset>
-    <p class="small muted">Sonradan değiştirebilirsin. Kaleciysen ve kalesi boş bir takım varsa doğrudan oraya geçersin.</p>
+    <p class="small muted">Farketmez'de takımda nerede eksik varsa oraya girersin. Mevkini sonradan değiştirebilirsin.</p>
     <p class="dialog-error" hidden></p>
     <div class="modal-actions"><button type="button" class="btn" data-close="joinDialog">Vazgeç</button><button class="btn primary" type="submit">Kadroya yazıl</button></div>
   </form>
@@ -146,6 +147,7 @@
       <button type="button" data-pos="D">Defans</button>
       <button type="button" data-pos="M">Orta saha</button>
       <button type="button" data-pos="F">Forvet</button>
+      <button type="button" data-pos="ANY">Farketmez</button>
     </div>
     <p class="dialog-error" hidden></p>
     <div class="modal-actions split"><button type="button" id="removePlayer" class="btn danger">Kadrodan çıkar</button><button type="button" class="btn" data-close="playerDialog">Tamam</button></div>

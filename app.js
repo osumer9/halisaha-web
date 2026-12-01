@@ -80,9 +80,12 @@ function winnerText(r) {
 // Takımın dizilişi bu sayılardan oluşur; hazır diziliş seçilince mevkiler sırayla yeniden dağıtılır.
 const LINES = ['D', 'M', 'F'];
 const LINE_NAMES = { D: 'Defans', M: 'Orta saha', F: 'Forvet' };
-const POS_SHORT = { D: 'DEF', M: 'OS', F: 'FOR' };
+// Mevki (pos) oyuncunun kendisine ait; yoksa "Farketmez" (ANY): takımda nerede eksik varsa oraya girer.
+const POS_NAMES = { ...LINE_NAMES, ANY: 'Farketmez' };
+const POS_SHORT = { D: 'DEF', M: 'OS', F: 'FOR', ANY: 'FARKETMEZ' };
+const posOf = p => (LINES.includes(p.pos) ? p.pos : 'ANY');
 // Takım dışındaki (bekleyen/yedek) saha oyuncularının mevkisi isim yanında gösterilir.
-const offTeamPos = p => (p.team !== 'A' && p.team !== 'B' && !p.goalkeeper && LINES.includes(p.pos) ? p.pos : '');
+const offTeamPos = p => (p.team !== 'A' && p.team !== 'B' && !p.goalkeeper ? posOf(p) : '');
 const PRESETS = {
   1: [[0, 1, 0]],
   2: [[1, 0, 1]],
@@ -109,18 +112,19 @@ function presetsFor(n) {
   return [[back, n - back - front, front]];
 }
 
-// Takımı kaleci + üç hatta ayırır. Mevkisi olmayan (yeni gelen ya da eski kayıtlı) oyuncular
-// varsayılan dizilişte en çok eksiği olan hatta yerleşir.
+// Takımı kaleci + üç hatta ayırır. Mevkisi "Farketmez" olanlar (pos yok) her seferinde
+// varsayılan dizilişte en çok eksiği olan hatta yerleşir; eşitlikte en boş hat seçilir.
 function lineup(d, team) {
   const people = d.players.filter(p => p.team === team);
   const gk = people.find(p => p.goalkeeper);
   const outfield = people.filter(p => p !== gk);
   const lines = { D: [], M: [], F: [] };
-  const loose = [];
-  for (const p of outfield) (LINES.includes(p.pos) ? lines[p.pos] : loose).push(p);
+  const flexible = [];
+  for (const p of outfield) (LINES.includes(p.pos) ? lines[p.pos] : flexible).push(p);
   const target = presetsFor(outfield.length)[0] || [0, 0, 0];
   const gap = k => target[LINES.indexOf(k)] - lines[k].length;
-  for (const p of loose) lines[LINES.reduce((best, k) => (gap(k) > gap(best) ? k : best), 'M')].push(p);
+  const better = (k, best) => gap(k) > gap(best) || (gap(k) === gap(best) && lines[k].length < lines[best].length);
+  for (const p of flexible) lines[LINES.reduce((best, k) => (better(k, best) ? k : best), 'M')].push(p);
   return { gk, lines, shape: LINES.map(k => lines[k].length) };
 }
 
@@ -130,15 +134,6 @@ const orderedTeam = (d, team) => {
   const { gk, lines } = lineup(d, team);
   return [...(gk ? [gk] : []), ...LINES.flatMap(k => lines[k])];
 };
-
-// Mevki (pos) oyuncunun kendisine ait: bekleyende ve yedekte de durur, takıma girince o hatta oynar.
-// Kaydetmeden önce takımda mevkisi olmayanlar boş hatlara yerleştirilip sabitlenir.
-function settle(d) {
-  for (const t of ['A', 'B']) {
-    const { lines } = lineup(d, t);
-    for (const k of LINES) for (const p of lines[k]) p.pos = k;
-  }
-}
 
 function dayLabel(d) {
   const midnight = x => new Date(x.getFullYear(), x.getMonth(), x.getDate()).getTime();
@@ -282,7 +277,6 @@ async function save(id, change) {
   for (const t of ['A', 'B']) {
     if (next.players.filter(x => x.team === t && x.goalkeeper).length > 1) throw Error(`${TEAMS[t].label} kalesinde zaten bir kaleci var.`);
   }
-  settle(next);
   const payload = await encryptData(next, u.key);
   try {
     const response = await request(`/matches/${id}`, { method: 'PUT', body: JSON.stringify({ proof: u.proof, revision: u.revision, payload }) });
@@ -303,18 +297,18 @@ async function save(id, change) {
 }
 
 // ---------- Kadro işlemleri ----------
-// pos: 'GK' (kaleci) ya da 'D' | 'M' | 'F'
+// pos: 'GK' (kaleci), 'D' | 'M' | 'F' ya da 'ANY' (Farketmez)
 async function addPlayer(id, name, pos) {
   const u = state.unlocked.get(id);
   const goalkeeper = pos === 'GK';
   if (!name) throw Error('Adını yaz.');
-  if (!goalkeeper && !LINES.includes(pos)) throw Error('Mevkini seç.');
+  if (!goalkeeper && !LINES.includes(pos)) pos = undefined; // seçilmediyse Farketmez
   if (u.data.players.some(p => p.name.toLocaleLowerCase('tr-TR') === name.toLocaleLowerCase('tr-TR'))) throw Error('Bu isim zaten kadroda.');
   const result = { team: 'bench', place: 0 };
   await save(id, d => {
     if (roster(d).length >= findMatch(id).capacity) result.team = 'reserve';
     else if (goalkeeper) result.team = ['A', 'B'].find(t => !d.players.some(p => p.team === t && p.goalkeeper)) || 'bench';
-    d.players.push({ id: crypto.randomUUID(), name, goalkeeper, team: result.team, ...(goalkeeper ? {} : { pos }) });
+    d.players.push({ id: crypto.randomUUID(), name, goalkeeper, team: result.team, ...(LINES.includes(pos) ? { pos } : {}) });
     result.place = reserves(d).length;
   });
   return result;
@@ -431,7 +425,7 @@ function whatsappText(meta, d) {
     const shape = t === 'A' || t === 'B' ? shapeLabel(lineup(d, t).shape) : '';
     lines.push('', `${TEAMS[t].emoji} *${TEAMS[t].label}* (${people.length})${shape ? ` · ${shape}` : ''}`);
     if (!people.length) lines.push('—');
-    people.forEach((p, i) => lines.push(`${i + 1}. ${p.name}${p.goalkeeper ? ' 🧤' : ''}${offTeamPos(p) ? ` (${LINE_NAMES[offTeamPos(p)]})` : ''}${statBadges(p) ? ` ${statBadges(p)}` : ''}${paid && p.paid && t !== 'reserve' ? ' ✅' : ''}`));
+    people.forEach((p, i) => lines.push(`${i + 1}. ${p.name}${p.goalkeeper ? ' 🧤' : ''}${offTeamPos(p) ? ` (${POS_NAMES[offTeamPos(p)]})` : ''}${statBadges(p) ? ` ${statBadges(p)}` : ''}${paid && p.paid && t !== 'reserve' ? ' ✅' : ''}`));
   }
   return lines.join('\n');
 }
@@ -544,7 +538,7 @@ function chipHtml(mid, p, order) {
   const cls = { A: 'a', B: 'b', reserve: 'reserve' }[p.team] || 'bench';
   const badges = statBadges(p);
   const pos = offTeamPos(p);
-  return `<div class="chip ${cls}${p.goalkeeper ? ' gk' : ''}" role="button" tabindex="0" draggable="true" data-action="player" data-id="${mid}" data-player="${esc(p.id)}" title="${esc(p.name)}">${order ? `<span class="ord">${order}</span>` : ''}${p.goalkeeper ? '<span aria-label="Kaleci">🧤</span>' : ''}<span class="nm">${esc(p.name)}</span>${pos ? `<span class="pos-tag" title="${LINE_NAMES[pos]}">${POS_SHORT[pos]}</span>` : ''}${badges ? `<span class="goals">${badges}</span>` : ''}</div>`;
+  return `<div class="chip ${cls}${p.goalkeeper ? ' gk' : ''}" role="button" tabindex="0" draggable="true" data-action="player" data-id="${mid}" data-player="${esc(p.id)}" title="${esc(p.name)}">${order ? `<span class="ord">${order}</span>` : ''}${p.goalkeeper ? '<span aria-label="Kaleci">🧤</span>' : ''}<span class="nm">${esc(p.name)}</span>${pos ? `<span class="pos-tag" title="${POS_NAMES[pos]}">${POS_SHORT[pos]}</span>` : ''}${badges ? `<span class="goals">${badges}</span>` : ''}</div>`;
 }
 
 // Saha yarısı: ceza sahasında kaleci, sonra kaleden orta çizgiye defans, orta saha, forvet hatları.
@@ -604,7 +598,7 @@ function rosterHtml(mid, d) {
       ? `<button type="button" class="paid-btn" data-action="paid" data-id="${mid}" data-player="${esc(p.id)}" aria-pressed="${!!p.paid}">${p.paid ? '✓ Ödedi' : 'Ödemedi'}</button>`
       : '';
     const pos = offTeamPos(p);
-    return `<li><div class="row"><span class="nm">${esc(p.name)}${p.goalkeeper ? ' 🧤' : ''}${pos ? ` <span class="pos-tag" title="${LINE_NAMES[pos]}">${POS_SHORT[pos]}</span>` : ''}${badges ? ` ${badges}` : ''}</span>${paidBtn}</div></li>`;
+    return `<li><div class="row"><span class="nm">${esc(p.name)}${p.goalkeeper ? ' 🧤' : ''}${pos ? ` <span class="pos-tag" title="${POS_NAMES[pos]}">${POS_SHORT[pos]}</span>` : ''}${badges ? ` ${badges}` : ''}</span>${paidBtn}</div></li>`;
   };
   return `<div class="roster">${cols.map(({ t, people }) => {
     const shape = t === 'A' || t === 'B' ? shapeLabel(lineup(d, t).shape) : '';
@@ -693,11 +687,7 @@ function openPlayer(mid, pid) {
   if (isReserve) $('#reserveHint').textContent = `Yedek listesinde ${reserves(d).indexOf(p) + 1}. sırada. Kadroda yer açılınca otomatik girer.`;
   $$('#playerDialog [data-team]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.team === p.team)));
   $('#posWrap').hidden = !!p.goalkeeper;
-  if (!p.goalkeeper) {
-    const inTeam = p.team === 'A' || p.team === 'B';
-    const current = inTeam ? LINES.find(k => lineup(d, p.team).lines[k].includes(p)) : p.pos;
-    $$('#posWrap [data-pos]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.pos === current)));
-  }
+  if (!p.goalkeeper) $$('#posWrap [data-pos]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.pos === posOf(p))));
   openDialog('playerDialog');
 }
 
@@ -898,8 +888,11 @@ $$('#playerDialog [data-pos]').forEach(b => b.addEventListener('click', () => {
   const { mid, pid } = state.sheet;
   if (b.getAttribute('aria-pressed') === 'true') { closeDialog('playerDialog'); return; }
   run(async () => {
-    const p = state.unlocked.get(mid).data.players.find(x => x.id === pid);
-    await movePlayer(mid, pid, p.team, b.dataset.pos);
+    await save(mid, d => {
+      const p = d.players.find(x => x.id === pid);
+      if (!p) throw Error('Oyuncu bulunamadı.');
+      if (LINES.includes(b.dataset.pos)) p.pos = b.dataset.pos; else delete p.pos;
+    });
     closeDialog('playerDialog');
   });
 }));

@@ -246,11 +246,11 @@ main { position: relative; padding-bottom: 80px; }
 .team-pick button[aria-pressed="true"] { background: var(--team); border-color: var(--team); color: var(--night); }
 .team-pick .bench[aria-pressed="true"] { background: var(--chalk); border-color: var(--chalk); }
 /* Kayıtta mevki seçimi */
-.join-pos { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin: 0; padding: 0; border: 0; min-width: 0; }
+.join-pos { display: grid; grid-template-columns: repeat(5, 1fr); gap: 6px; margin: 0; padding: 0; border: 0; min-width: 0; }
 .join-pos legend { margin-bottom: 6px; padding: 0; color: var(--chalk-dim); font-size: 14px; font-weight: 600; }
 .dialog-body .join-pos label { position: relative; display: block; }
 .join-pos input { position: absolute; inset: 0; opacity: 0; margin: 0; cursor: pointer; }
-.join-pos span { display: grid; place-items: center; min-height: 46px; padding: 0 6px; border-radius: 12px; border: 1.5px solid var(--line-strong); background: var(--night); color: var(--chalk); font-size: 14px; font-weight: 700; text-align: center; }
+.join-pos span { display: grid; place-items: center; min-height: 46px; padding: 0 4px; border-radius: 12px; border: 1.5px solid var(--line-strong); background: var(--night); color: var(--chalk); font-size: 13px; font-weight: 700; text-align: center; }
 .join-pos input:checked + span { background: var(--chalk); border-color: var(--chalk); color: var(--night); }
 .join-pos input:focus-visible + span { outline: 2px solid var(--chalk); outline-offset: 2px; }
 .pos-tag { padding: 1px 5px; border-radius: 4px; background: rgba(244, 247, 240, .12); color: var(--chalk-dim); font-family: var(--body); font-size: 11px; font-weight: 700; letter-spacing: .02em; }
@@ -281,9 +281,9 @@ main { position: relative; padding-bottom: 80px; }
 .dialog-body input[type="number"] { -moz-appearance: textfield; appearance: textfield; }
 .dialog-body input[type="number"]::-webkit-inner-spin-button, .dialog-body input[type="number"]::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }
 
-.pos-pick { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+.pos-pick { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; }
 .pos-pick[hidden] { display: none; }
-.pos-pick button { min-height: 44px; padding: 0 8px; border-radius: 999px; border: 1.5px solid var(--line-strong); background: transparent; color: var(--chalk); font-weight: 700; }
+.pos-pick button { min-height: 44px; padding: 0 4px; border-radius: 999px; border: 1.5px solid var(--line-strong); background: transparent; color: var(--chalk); font-size: 13px; font-weight: 700; }
 .pos-pick button[aria-pressed="true"] { background: var(--stand-2); border-color: var(--chalk); }
 
 /* ---------- Telefon ---------- */
@@ -317,6 +317,9 @@ main { position: relative; padding-bottom: 80px; }
 
   .modal { width: 100%; max-width: 100%; margin: auto 0 0; border-radius: 22px 22px 0 0; border-bottom: 0; }
   .dialog-body { padding: 20px 18px 24px; }
+  .join-pos { grid-template-columns: repeat(6, 1fr); }
+  .join-pos label { grid-column: span 2; }
+  .join-pos label:nth-of-type(n + 4) { grid-column: span 3; }
 }
 
 /* Dar ekranda saha dikey döner: A üstte, B altta; hatlar satır olur. */
