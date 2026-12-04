@@ -59,6 +59,20 @@
       <label>IBAN <span class="hint">varsa</span><input name="iban" maxlength="42" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="TR00 0000 0000 …"></label>
       <label>Alıcı adı<input name="ibanName" maxlength="60" autocomplete="off" placeholder="Hesap sahibi"></label>
     </div>
+    <div id="prioritySection" class="priority-section" hidden>
+      <label class="gk-toggle"><span>⭐ Bu maçın kadrosuna öncelik <small id="priorityCount" class="hint"></small></span><input type="checkbox" name="priority" checked></label>
+      <label>Öncelik süresi
+        <select name="priorityHours">
+          <option value="1" selected>İlk 1 saat</option>
+          <option value="2">İlk 2 saat</option>
+          <option value="3">İlk 3 saat</option>
+          <option value="6">İlk 6 saat</option>
+          <option value="12">İlk 12 saat</option>
+          <option value="24">İlk 24 saat</option>
+        </select>
+      </label>
+      <p class="small muted">Bu süre bitene kadar sadece bu maçın kadrosundakiler yazılabilir, sonra herkese açılır.</p>
+    </div>
     <div class="two-col">
       <label>Maç şifresi<input name="password" type="password" autocomplete="new-password" minlength="6" placeholder="En az 6 karakter" required></label>
       <label>Şifre tekrar<input name="confirm" type="password" autocomplete="new-password" minlength="6" required></label>
@@ -84,6 +98,10 @@
   <form id="joinForm" class="dialog-body">
     <div class="modal-head"><h2>Kadroya yazıl</h2><button type="button" class="close" data-close="joinDialog" aria-label="Kapat">✕</button></div>
     <p id="joinInfo" class="muted"></p>
+    <div id="priorityPick" class="priority-pick" hidden>
+      <p class="pick-label">Geçen haftadan, adına dokun:</p>
+      <div class="pick-list"></div>
+    </div>
     <label>Adın ya da lakabın<input name="name" maxlength="40" placeholder="Örn. Kaptan" required></label>
     <fieldset class="join-pos">
       <legend>Mevkin</legend>
@@ -102,14 +120,20 @@
 <dialog id="editDialog" class="modal">
   <form id="editForm" class="dialog-body">
     <div class="modal-head"><h2>Maçı düzenle</h2><button type="button" class="close" data-close="editDialog" aria-label="Kapat">✕</button></div>
-    <p id="editInfo" class="muted"></p>
+    <label>Saha<input name="place" maxlength="100" minlength="2" required></label>
+    <div class="two-col">
+      <label>Tarih<input name="date" type="date" required></label>
+      <label>Saat<input name="time" type="time" required></label>
+    </div>
+    <div class="two-col">
+      <label>Kaç kişi?<input name="capacity" type="number" min="4" max="40" required></label>
+      <label>Saha ücreti (₺)<input name="price" type="number" min="0" step="1" required></label>
+    </div>
     <label>Açıklama<textarea name="notes" rows="3" maxlength="300" placeholder="Buluşma saati, forma rengi…"></textarea></label>
-    <label>Saha ücreti (₺)<input name="price" type="number" min="0" step="1" required></label>
     <div class="iban-fields">
       <label>IBAN <span class="hint">ödeme için</span><input name="iban" maxlength="42" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="TR00 0000 0000 …"></label>
       <label>Alıcı adı<input name="ibanName" maxlength="60" autocomplete="off" placeholder="Hesap sahibi"></label>
     </div>
-    <p class="small muted">Saha, tarih ve kişi sayısı sonradan değiştirilemez.</p>
     <p class="dialog-error" hidden></p>
     <div class="modal-actions"><button type="button" class="btn" data-close="editDialog">Vazgeç</button><button class="btn primary" type="submit">Kaydet</button></div>
   </form>

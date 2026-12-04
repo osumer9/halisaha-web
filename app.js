@@ -43,6 +43,19 @@ const reserves = d => d.players.filter(p => p.team === 'reserve');
 const paidCount = d => roster(d).filter(p => p.paid).length;
 const isHttpUrl = s => { try { return ['https:', 'http:'].includes(new URL(s).protocol); } catch { return false; } };
 
+// İsim karşılaştırması: büyük/küçük harf ve Türkçe karakter farkı gözetmez ("Oğul" = "ogul").
+const nameKey = s => String(s || '').trim().replace(/\s+/g, ' ').toLocaleLowerCase('tr-TR').replace(/ı/g, 'i')
+  .normalize('NFD').replace(/[̀-ͯ]/g, '');
+
+// Öncelikli kayıt: "Haftaya kopyala" ile açılan maçta, önceki maçın kadrosu belirlenen süre boyunca
+// tek başına yazılabilir; süre bitince herkese açılır. Hesap olmadığı için kontrol isimle yapılır.
+const priorityActive = d => !!d.priority && Date.now() < Date.parse(d.priority.until);
+const inPriority = (d, name) => d.priority.players.some(pp => nameKey(pp.name) === nameKey(name));
+const priorityWaiting = d => d.priority.players.filter(pp => !d.players.some(p => nameKey(p.name) === nameKey(pp.name)));
+const priorityUntil = d => { const t = new Date(d.priority.until); return `${dayLabel(t)} ${clock(t)}`; };
+// Önceki maçtaki mevkisi: kayıtta adına dokununca seçili gelir.
+const lastPos = pp => (pp.goalkeeper ? 'GK' : LINES.includes(pp.pos) ? pp.pos : 'ANY');
+
 // IBAN boşluksuz ve büyük harfle saklanır; ekranda 4'lü gruplar halinde gösterilir.
 const normalizeIban = s => String(s || '').replace(/\s+/g, '').toUpperCase();
 const groupIban = s => s.replace(/(.{4})/g, '$1 ').trim();
@@ -286,12 +299,13 @@ async function unlock(id, password) {
   render();
 }
 
-async function save(id, change) {
+// newMeta verilirse saha adı, tarih/saat ve kişi sayısı da güncellenir (Worker'ın yeni sürümü gerekir).
+async function save(id, change, newMeta) {
   const u = state.unlocked.get(id);
   if (!u) throw Error('Önce maçı aç.');
   const next = structuredClone(u.data);
   change(next);
-  const meta = findMatch(id);
+  const meta = { ...findMatch(id), ...(newMeta || {}) };
   // Kadroda yer açıldıysa sıradaki yedekler bekleyenlere geçer.
   const promoted = [];
   let free = meta.capacity - roster(next).length;
@@ -304,22 +318,27 @@ async function save(id, change) {
     if (next.players.filter(x => x.team === t && x.goalkeeper).length > 1) throw Error(`${TEAMS[t].label} kalesinde zaten bir kaleci var.`);
   }
   const payload = await encryptData(next, u.key);
+  let response;
   try {
-    const response = await request(`/matches/${id}`, { method: 'PUT', body: JSON.stringify({ proof: u.proof, revision: u.revision, payload }) });
-    u.data = next;
-    u.revision = response.revision;
-    render();
-    return { promoted };
+    response = await request(`/matches/${id}`, { method: 'PUT', body: JSON.stringify({ proof: u.proof, revision: u.revision, payload, ...(newMeta ? { meta: newMeta } : {}) }) });
   } catch (e) {
     if (e.status === 409 || e.message.includes('güncellendi')) {
       const fresh = await request(`/matches/${id}`);
       u.data = await decryptData(fresh.record.payload, u.key);
       u.revision = fresh.revision;
+      Object.assign(findMatch(id), fresh.record.meta);
       render();
       throw Error('Bu sırada başka biri kadroyu değiştirdi. Güncel hali yüklendi, tekrar dene.');
     }
     throw e;
   }
+  u.data = next;
+  u.revision = response.revision;
+  if (response.meta) Object.assign(findMatch(id), response.meta);
+  render();
+  // Eski Worker meta'yı sessizce yok sayar ve geri döndürmez; kullanıcıya söyle.
+  if (newMeta && !response.meta) throw Error('Diğer bilgiler kaydedildi ama saha, tarih ve kişi sayısı değişmedi: sunucudaki Worker güncel değil.');
+  return { promoted };
 }
 
 // ---------- Kadro işlemleri ----------
@@ -329,7 +348,10 @@ async function addPlayer(id, name, pos) {
   const goalkeeper = pos === 'GK';
   if (!name) throw Error('Adını yaz.');
   if (!goalkeeper && !LINES.includes(pos)) pos = undefined; // seçilmediyse Farketmez
-  if (u.data.players.some(p => p.name.toLocaleLowerCase('tr-TR') === name.toLocaleLowerCase('tr-TR'))) throw Error('Bu isim zaten kadroda.');
+  if (u.data.players.some(p => nameKey(p.name) === nameKey(name))) throw Error('Bu isim zaten kadroda.');
+  if (priorityActive(u.data) && !inPriority(u.data, name)) {
+    throw Error(`Şu an sadece geçen haftanın kadrosu yazılabiliyor. Herkese açılış: ${priorityUntil(u.data)}.`);
+  }
   const result = { team: 'bench', place: 0 };
   await save(id, d => {
     if (roster(d).length >= findMatch(id).capacity) result.team = 'reserve';
@@ -446,6 +468,11 @@ function whatsappText(meta, d) {
   // IBAN kendi satırında ve boşluksuz: WhatsApp'ta tek dokunuşla tamamı seçilir.
   if (d.iban) lines.push(`🏦 IBAN${d.ibanName ? ` (${d.ibanName})` : ''}:`, d.iban);
   lines.push(`👥 ${n + extra}/${meta.capacity}${missing > 0 ? ` (${missing} kişi eksik)` : `, kadro tamam${extra ? `, ${extra} yedek` : ''}`}`);
+  if (priorityActive(d)) {
+    lines.push(`⭐ Önce geçen haftanın kadrosu yazılabiliyor. Herkese açılış: ${priorityUntil(d)}`);
+    const waiting = priorityWaiting(d);
+    if (waiting.length) lines.push(`🙋 Henüz yazılmayan: ${waiting.map(p => p.name).join(', ')}`);
+  }
   if (d.notes) lines.push(`📝 ${d.notes}`);
   for (const t of ['A', 'B', 'bench', 'reserve']) {
     const people = orderedTeam(d, t);
@@ -551,7 +578,14 @@ function boardHtml(meta, d) {
   const arrange = started || roster(d).length < 2 ? '' : `<button class="btn" data-action="arrange" data-id="${id}">🎲 Otomatik diz</button>`;
   const videoBtn = video ? `<a class="btn primary" href="${esc(video)}" target="_blank" rel="noopener noreferrer">🎥 Maç videosu</a>` : '';
   const resultBtn = started ? `<button class="btn${d.result || video ? '' : ' primary'}" data-action="result" data-id="${id}">⚽ ${d.result || video ? 'Sonucu düzenle' : 'Sonucu gir'}</button>` : '';
+  const waiting = priorityActive(d) ? priorityWaiting(d) : null;
+  const priorityNote = waiting ? `<div class="priority-note">
+      <p><b>⭐ Öncelik süresi.</b> Şu an sadece geçen haftanın kadrosu yazılabiliyor. Herkese açılış: <b>${esc(priorityUntil(d))}</b></p>
+      ${waiting.length ? `<p class="small muted">Henüz yazılmayan (${waiting.length}): ${esc(waiting.map(p => p.name).join(', '))}</p>` : ''}
+      <button type="button" class="edit-link" data-action="openNow" data-id="${id}">Şimdi herkese aç</button>
+    </div>` : '';
   return `<div class="board">
+    ${priorityNote}
     <div class="board-head">
       <div class="switch" role="tablist" aria-label="Görünüm">${tab('pitch', 'Saha')}${tab('list', 'Liste')}</div>
       ${d.result ? '' : `<div class="score" aria-label="Takım sayıları"><span class="tag a">A</span>${teamOf(d, 'A').length}<i>:</i>${teamOf(d, 'B').length}<span class="tag b">B</span></div>`}
@@ -560,6 +594,7 @@ function boardHtml(meta, d) {
     ${view === 'pitch' ? pitchHtml(id, d) : rosterHtml(id, d)}
     <div class="board-actions">
       ${join}${arrange}${videoBtn}${resultBtn}
+      <button class="btn" data-action="copyWeek" data-id="${id}">🔁 Haftaya kopyala</button>
       <button class="btn" data-action="copy" data-id="${id}">📋 Listeyi kopyala</button>
       <button class="btn" data-action="share" data-id="${id}">🔗 Bağlantıyı paylaş</button>
     </div>
@@ -642,12 +677,35 @@ function rosterHtml(mid, d) {
 }
 
 // ---------- Pencereler ----------
-function openNewMatch() {
+// sourceId verilirse "Haftaya kopyala": aynı saha, saat ve bilgiler; tarih bir sonraki hafta
+// (geçmiş bir maçtan kopyalanıyorsa gelecekteki ilk aynı gün).
+function openNewMatch(sourceId) {
   const f = $('#matchForm');
   f.reset();
-  const dt = new Date(Date.now() + 864e5);
-  f.elements.date.value = `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, '0')}-${String(dt.getDate()).padStart(2, '0')}`;
-  f.elements.time.value = '21:00';
+  const src = sourceId ? findMatch(sourceId) : null;
+  const d = src ? state.unlocked.get(sourceId)?.data : null;
+  state.copyFrom = src && d ? sourceId : null;
+  const pad = n => String(n).padStart(2, '0');
+  let dt;
+  if (state.copyFrom) {
+    dt = when(src);
+    do dt.setDate(dt.getDate() + 7); while (dt.getTime() < Date.now());
+    f.elements.place.value = src.place;
+    f.elements.capacity.value = src.capacity;
+    f.elements.price.value = d.price || 0;
+    f.elements.notes.value = d.notes || '';
+    f.elements.iban.value = d.iban ? groupIban(d.iban) : '';
+    f.elements.ibanName.value = d.ibanName || '';
+    f.elements.time.value = `${pad(dt.getHours())}:${pad(dt.getMinutes())}`;
+  } else {
+    dt = new Date(Date.now() + 864e5);
+    f.elements.time.value = '21:00';
+  }
+  f.elements.date.value = `${dt.getFullYear()}-${pad(dt.getMonth() + 1)}-${pad(dt.getDate())}`;
+  const n = d ? roster(d).length : 0;
+  $('#prioritySection').hidden = !(state.copyFrom && n);
+  $('#priorityCount').textContent = `${n} kişi`;
+  $('#matchDialog .modal-head h2').textContent = state.copyFrom ? 'Haftaya kopyala' : 'Yeni maç';
   openDialog('matchDialog');
 }
 
@@ -663,8 +721,16 @@ function openUnlock(id) {
 function openJoin(id) {
   state.pendingId = id;
   const m = findMatch(id);
-  const full = roster(state.unlocked.get(id).data).length >= m.capacity;
-  $('#joinInfo').textContent = full ? 'Kadro dolu. Yedek listesine yazılırsın; kadrodan biri çıkarsa sıradaki yedek otomatik girer.' : m.place;
+  const d = state.unlocked.get(id).data;
+  const full = roster(d).length >= m.capacity;
+  const priority = priorityActive(d);
+  const info = [];
+  if (priority) info.push(`Şu an sadece geçen haftanın kadrosu yazılabiliyor. Herkese açılış: ${priorityUntil(d)}.`);
+  if (full) info.push('Kadro dolu. Yedek listesine yazılırsın; kadrodan biri çıkarsa sıradaki yedek otomatik girer.');
+  $('#joinInfo').textContent = info.join(' ') || m.place;
+  const waiting = priority ? priorityWaiting(d) : [];
+  $('#priorityPick').hidden = !waiting.length;
+  $('#priorityPick .pick-list').innerHTML = waiting.map(pp => `<button type="button" class="pick-chip" data-name="${esc(pp.name)}" data-pos="${lastPos(pp)}">${pp.goalkeeper ? '🧤 ' : ''}${esc(pp.name)}</button>`).join('');
   $('#joinForm').reset();
   $('#joinForm button[type=submit]').textContent = full ? 'Yedeğe yazıl' : 'Kadroya yazıl';
   openDialog('joinDialog');
@@ -698,7 +764,11 @@ function openEdit(id) {
   if (!d) return;
   state.pendingId = id;
   const f = $('#editForm');
-  $('#editInfo').textContent = findMatch(id)?.place || '';
+  const m = findMatch(id);
+  f.elements.place.value = m.place;
+  f.elements.date.value = m.dateTime.slice(0, 10);
+  f.elements.time.value = m.dateTime.slice(11, 16);
+  f.elements.capacity.value = m.capacity;
   f.elements.notes.value = d.notes || '';
   f.elements.price.value = d.price || 0;
   f.elements.iban.value = d.iban ? groupIban(d.iban) : '';
@@ -727,6 +797,11 @@ function openPlayer(mid, pid) {
 
 const actions = {
   new: () => openNewMatch(),
+  copyWeek: id => openNewMatch(id),
+  openNow: id => run(async () => {
+    await save(id, d => { delete d.priority; });
+    toast('Kayıt herkese açıldı.');
+  }),
   reload: () => loadMatches(),
   unlock: id => openUnlock(id),
   join: id => openJoin(id),
@@ -799,6 +874,13 @@ $('#matchForm').addEventListener('submit', e => {
     const derived = await derive(v.password, salt);
     const data = { price: Number(v.price), notes: v.notes.trim(), players: [] };
     applyIban(data, bank);
+    const source = state.copyFrom ? state.unlocked.get(state.copyFrom)?.data : null;
+    if (source && v.priority && roster(source).length) {
+      data.priority = {
+        until: new Date(Date.now() + Number(v.priorityHours) * 36e5).toISOString(),
+        players: roster(source).map(p => ({ name: p.name, ...(p.goalkeeper ? { goalkeeper: true } : LINES.includes(p.pos) ? { pos: p.pos } : {}) }))
+      };
+    }
     const payload = await encryptData(data, derived.key);
     const res = await request('/matches', { method: 'POST', body: JSON.stringify({ place: v.place.trim(), dateTime: `${v.date}T${v.time}:00`, capacity: Number(v.capacity), salt, verifier: derived.verifier, payload, createCode: v.createCode || '' }) });
     closeDialog('matchDialog');
@@ -807,7 +889,10 @@ $('#matchForm').addEventListener('submit', e => {
     state.tab = 'upcoming';
     location.hash = `mac=${res.id}`;
     render();
-    toast('Maç oluşturuldu. Bağlantıyı gruba atabilirsin.');
+    toast(data.priority
+      ? `Maç oluşturuldu. Önce geçen haftanın kadrosu yazılabilir; herkese açılış: ${priorityUntil(data)}.`
+      : 'Maç oluşturuldu. Bağlantıyı gruba atabilirsin.');
+    state.copyFrom = null;
   });
 });
 
@@ -831,17 +916,34 @@ $('#joinForm').addEventListener('submit', e => {
   });
 });
 
+// Öncelik listesinden ada dokununca isim ve geçen haftaki mevki doldurulur.
+$('#priorityPick').addEventListener('click', e => {
+  const b = e.target.closest('.pick-chip');
+  if (!b) return;
+  const f = $('#joinForm');
+  f.elements.name.value = b.dataset.name;
+  const radio = f.querySelector(`input[name=pos][value="${b.dataset.pos}"]`);
+  if (radio) radio.checked = true;
+  $$('#priorityPick .pick-chip').forEach(x => x.setAttribute('aria-pressed', String(x === b)));
+});
+
 $('#editForm').addEventListener('submit', e => {
   e.preventDefault();
   const f = e.currentTarget;
+  const id = state.pendingId;
   const notes = f.elements.notes.value.trim();
   const price = Number(f.elements.price.value);
+  const old = findMatch(id);
+  const meta = { place: f.elements.place.value.trim(), dateTime: `${f.elements.date.value}T${f.elements.time.value}:00`, capacity: Number(f.elements.capacity.value) };
+  const metaChanged = meta.place !== old.place || meta.dateTime !== old.dateTime || meta.capacity !== old.capacity;
+  const inRoster = roster(state.unlocked.get(id).data).length;
+  if (meta.capacity < inRoster) { showError(`Kadroda ${inRoster} kişi var; kişi sayısı bundan az olamaz.`); return; }
   let bank;
   try { bank = readIban(f); } catch (err) { showError(err.message); return; }
   run(async () => {
-    await save(state.pendingId, d => { d.notes = notes; d.price = price; applyIban(d, bank); });
+    const { promoted } = await save(id, d => { d.notes = notes; d.price = price; applyIban(d, bank); }, metaChanged ? meta : undefined);
     closeDialog('editDialog');
-    toast('Maç bilgileri kaydedildi.');
+    toast(`Maç bilgileri kaydedildi.${promoted.length ? ` ${promoted.join(', ')} yedekten kadroya girdi.` : ''}`);
   });
 });
 
