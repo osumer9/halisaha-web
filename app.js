@@ -43,6 +43,32 @@ const reserves = d => d.players.filter(p => p.team === 'reserve');
 const paidCount = d => roster(d).filter(p => p.paid).length;
 const isHttpUrl = s => { try { return ['https:', 'http:'].includes(new URL(s).protocol); } catch { return false; } };
 
+// IBAN boşluksuz ve büyük harfle saklanır; ekranda 4'lü gruplar halinde gösterilir.
+const normalizeIban = s => String(s || '').replace(/\s+/g, '').toUpperCase();
+const groupIban = s => s.replace(/(.{4})/g, '$1 ').trim();
+// Uzunluk ve mod-97 kontrol hanesi: yazım hatası olan IBAN'ı kaydetmeden yakalar.
+function isValidIban(s) {
+  if (!/^[A-Z]{2}\d{2}[A-Z0-9]{10,30}$/.test(s)) return false;
+  if (s.startsWith('TR') && s.length !== 26) return false;
+  let rem = 0;
+  for (const ch of s.slice(4) + s.slice(0, 4)) {
+    for (const digit of /\d/.test(ch) ? ch : String(ch.charCodeAt(0) - 55)) rem = (rem * 10 + Number(digit)) % 97;
+  }
+  return rem === 1;
+}
+
+// Form alanlarından IBAN ve alıcı adını okur; IBAN hatalıysa hata fırlatır.
+function readIban(form) {
+  const iban = normalizeIban(form.elements.iban.value);
+  if (iban && !isValidIban(iban)) throw Error('IBAN hatalı görünüyor, rakamları kontrol et.');
+  return { iban, ibanName: form.elements.ibanName.value.trim() };
+}
+
+function applyIban(d, { iban, ibanName }) {
+  if (iban) d.iban = iban; else delete d.iban;
+  if (iban && ibanName) d.ibanName = ibanName; else delete d.ibanName;
+}
+
 // Saha ücreti kapasiteye değil kadrodaki oyuncu sayısına bölünür; ücret eksik kalmasın diye yukarı yuvarlanır.
 function priceText(d) {
   if (!(d.price > 0)) return '';
@@ -417,6 +443,8 @@ function whatsappText(meta, d) {
   }
   if (d.video && isHttpUrl(d.video)) lines.push(`🎥 Maç videosu: ${d.video}`);
   if (d.price > 0) lines.push(`💸 ${priceText(d)}${n ? ` (toplam ${money(d.price)})` : ''}${paid ? `, ${paid}/${n} ödedi` : ''}`);
+  // IBAN kendi satırında ve boşluksuz: WhatsApp'ta tek dokunuşla tamamı seçilir.
+  if (d.iban) lines.push(`🏦 IBAN${d.ibanName ? ` (${d.ibanName})` : ''}:`, d.iban);
   lines.push(`👥 ${n + extra}/${meta.capacity}${missing > 0 ? ` (${missing} kişi eksik)` : `, kadro tamam${extra ? `, ${extra} yedek` : ''}`}`);
   if (d.notes) lines.push(`📝 ${d.notes}`);
   for (const t of ['A', 'B', 'bench', 'reserve']) {
@@ -495,7 +523,11 @@ function cardHtml(meta) {
         <h3>${esc(meta.place)}</h3>
         <p class="when"><span>${esc(fmt(dt, { weekday: 'long' }))}, ${esc(clock(dt))}</span>${d && d.price > 0 ? `<span class="price">${priceText(d)}</span>` : ''}${d && d.price > 0 && paid ? `<span class="paid-count">${paid}/${n} ödedi</span>` : ''}${d ? '' : `<span>${meta.capacity} kişilik</span>`}</p>
         ${d?.notes ? `<p class="notes">${esc(d.notes)}</p>` : ''}
-        ${d ? `<button type="button" class="edit-link" data-action="edit" data-id="${id}">${d.notes ? 'Açıklamayı düzenle' : 'Açıklama ekle'}</button>` : ''}
+        ${d?.iban ? `<div class="iban">
+          <div class="iban-text"><small>IBAN${d.ibanName ? ` · ${esc(d.ibanName)}` : ''}</small><span>${esc(groupIban(d.iban))}</span></div>
+          <button type="button" class="btn small" data-action="iban" data-id="${id}">📋 Kopyala</button>
+        </div>` : ''}
+        ${d ? `<button type="button" class="edit-link" data-action="edit" data-id="${id}">Maçı düzenle</button>` : ''}
       </div>
       <div class="status">${status}</div>
     </div>
@@ -669,6 +701,8 @@ function openEdit(id) {
   $('#editInfo').textContent = findMatch(id)?.place || '';
   f.elements.notes.value = d.notes || '';
   f.elements.price.value = d.price || 0;
+  f.elements.iban.value = d.iban ? groupIban(d.iban) : '';
+  f.elements.ibanName.value = d.ibanName || '';
   openDialog('editDialog');
 }
 
@@ -715,6 +749,12 @@ const actions = {
     document.getElementById(`mac-${id}`)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
     if (!state.unlocked.has(id)) openUnlock(id);
   },
+  iban: async id => {
+    try {
+      await copyText(state.unlocked.get(id).data.iban);
+      toast('IBAN kopyalandı.');
+    } catch (err) { toast(err.message, 'error'); }
+  },
   copy: async id => {
     try {
       await copyText(whatsappText(findMatch(id), state.unlocked.get(id).data));
@@ -752,10 +792,13 @@ $('#matchForm').addEventListener('submit', e => {
   e.preventDefault();
   const v = Object.fromEntries(new FormData(e.currentTarget));
   if (v.password !== v.confirm) { showError('Şifreler aynı değil.'); return; }
+  let bank;
+  try { bank = readIban(e.currentTarget); } catch (err) { showError(err.message); return; }
   run(async () => {
     const salt = bytesToB64(crypto.getRandomValues(new Uint8Array(16)));
     const derived = await derive(v.password, salt);
     const data = { price: Number(v.price), notes: v.notes.trim(), players: [] };
+    applyIban(data, bank);
     const payload = await encryptData(data, derived.key);
     const res = await request('/matches', { method: 'POST', body: JSON.stringify({ place: v.place.trim(), dateTime: `${v.date}T${v.time}:00`, capacity: Number(v.capacity), salt, verifier: derived.verifier, payload, createCode: v.createCode || '' }) });
     closeDialog('matchDialog');
@@ -793,8 +836,10 @@ $('#editForm').addEventListener('submit', e => {
   const f = e.currentTarget;
   const notes = f.elements.notes.value.trim();
   const price = Number(f.elements.price.value);
+  let bank;
+  try { bank = readIban(f); } catch (err) { showError(err.message); return; }
   run(async () => {
-    await save(state.pendingId, d => { d.notes = notes; d.price = price; });
+    await save(state.pendingId, d => { d.notes = notes; d.price = price; applyIban(d, bank); });
     closeDialog('editDialog');
     toast('Maç bilgileri kaydedildi.');
   });

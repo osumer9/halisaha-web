@@ -55,6 +55,10 @@
       <label>Saha ücreti (₺)<input name="price" type="number" min="0" step="1" value="0" required></label>
     </div>
     <label>Not<textarea name="notes" rows="2" maxlength="300" placeholder="Buluşma saati, forma rengi…"></textarea></label>
+    <div class="iban-fields">
+      <label>IBAN <span class="hint">varsa</span><input name="iban" maxlength="42" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="TR00 0000 0000 …"></label>
+      <label>Alıcı adı<input name="ibanName" maxlength="60" autocomplete="off" placeholder="Hesap sahibi"></label>
+    </div>
     <div class="two-col">
       <label>Maç şifresi<input name="password" type="password" autocomplete="new-password" minlength="6" placeholder="En az 6 karakter" required></label>
       <label>Şifre tekrar<input name="confirm" type="password" autocomplete="new-password" minlength="6" required></label>
@@ -101,6 +105,10 @@
     <p id="editInfo" class="muted"></p>
     <label>Açıklama<textarea name="notes" rows="3" maxlength="300" placeholder="Buluşma saati, forma rengi…"></textarea></label>
     <label>Saha ücreti (₺)<input name="price" type="number" min="0" step="1" required></label>
+    <div class="iban-fields">
+      <label>IBAN <span class="hint">ödeme için</span><input name="iban" maxlength="42" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="TR00 0000 0000 …"></label>
+      <label>Alıcı adı<input name="ibanName" maxlength="60" autocomplete="off" placeholder="Hesap sahibi"></label>
+    </div>
     <p class="small muted">Saha, tarih ve kişi sayısı sonradan değiştirilemez.</p>
     <p class="dialog-error" hidden></p>
     <div class="modal-actions"><button type="button" class="btn" data-close="editDialog">Vazgeç</button><button class="btn primary" type="submit">Kaydet</button></div>
